@@ -1,26 +1,34 @@
 package mg.conquerant.sprintmvc.core.web;
 
-import java.io.IOException;
-import java.util.Map;
-import java.util.List;
-import java.util.Collections;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.MultipartConfig;
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServlet;
-import jakarta.servlet.http.HttpSession;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 import mg.conquerant.sprintmvc.core.config.Config;
 import mg.conquerant.sprintmvc.core.context.ApplicationContainer;
 import mg.conquerant.sprintmvc.core.mapping.MethodMapping;
 import mg.conquerant.sprintmvc.core.mapping.UrlInfo;
+import mg.conquerant.sprintmvc.core.security.User;
 import mg.conquerant.sprintmvc.core.web.view.ModelAndView;
 import mg.conquerant.sprintmvc.core.web.view.ViewResolver;
 import mg.conquerant.sprintmvc.utils.JsonConverter;
-import mg.conquerant.sprintmvc.core.security.User;
+
+import java.io.IOException;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
 
 @MultipartConfig
 public class FrontControllerServlet extends HttpServlet {
+
+    private static final String REDIS_COOKIE_NAME = "SID";
+    private static final String REQ_REDIS_SESSION = "_redisSessionObj";
+    private static final String REQ_REDIS_SID = "_redisSessionId";
 
     private transient Map<UrlInfo, MethodMapping> routesMapping;
     private transient ViewResolver viewResolver;
@@ -29,8 +37,9 @@ public class FrontControllerServlet extends HttpServlet {
     private transient String sessionVerification;
     private transient String profileKey;
     private final transient String sessionAttribute = Config.getProperty("sprintmvc.session");
-    String prop = Config.getProperty("redis.mode");
-    private final transient boolean redisMode = prop != null && Boolean.parseBoolean(prop.trim());
+    private transient boolean redisMode;
+    private transient RedisSessionManager redisSessionManager;
+    private final transient ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
 
     @Override
     protected void doGet(HttpServletRequest request, HttpServletResponse response)
@@ -53,6 +62,88 @@ public class FrontControllerServlet extends HttpServlet {
         converter = (JsonConverter) getServletContext().getAttribute("converter");
         sessionVerification = (String) getServletContext().getAttribute("sessionVerification");
         profileKey = (String) getServletContext().getAttribute("profileKey");
+
+        String prop = Config.getProperty("redis.mode");
+        redisMode = prop != null && Boolean.parseBoolean(prop.trim());
+
+        if (redisMode) {
+            this.redisSessionManager = new RedisSessionManager();
+        }
+    }
+
+    @Override
+    public void destroy() {
+        if (redisSessionManager != null) {
+            redisSessionManager.close();
+        }
+    }
+
+    private void loadFromRedisIfEnabled(HttpServletRequest request, HttpServletResponse response) {
+        if (!redisMode || redisSessionManager == null) {
+            return;
+        }
+        try {
+            String sid = extractCookie(request, REDIS_COOKIE_NAME);
+            Session loaded = null;
+
+            if (sid != null && !sid.isBlank()) {
+                Map<String, String> hash = redisSessionManager.getSession(sid);
+                if (hash != null && hash.containsKey("payload")) {
+                    loaded = objectMapper.readValue(hash.get("payload"), Session.class);
+                } else {
+                    sid = null;
+                }
+            }
+
+            if (sid == null) {
+                loaded = new Session();
+                String json = objectMapper.writeValueAsString(loaded);
+                sid = redisSessionManager.createSession(Map.of("payload", json));
+                Cookie cookie = new Cookie(REDIS_COOKIE_NAME, sid);
+                cookie.setHttpOnly(true);
+                cookie.setPath(request.getContextPath().isEmpty() ? "/" : request.getContextPath());
+                cookie.setMaxAge(1800);
+                response.addCookie(cookie);
+            }
+
+            request.setAttribute(REQ_REDIS_SID, sid);
+            request.setAttribute(REQ_REDIS_SESSION, loaded);
+
+            HttpSession httpSession = request.getSession();
+            httpSession.setAttribute(sessionAttribute, loaded);
+            sync(httpSession);
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    private void saveToRedisIfEnabled(HttpServletRequest request) {
+        if (!redisMode || redisSessionManager == null) {
+            return;
+        }
+        try {
+            String sid = (String) request.getAttribute(REQ_REDIS_SID);
+            Session current = (Session) request.getSession().getAttribute(sessionAttribute);
+            if (sid != null && current != null) {
+                String json = objectMapper.writeValueAsString(current);
+                redisSessionManager.setAttribute(sid, "payload", json);
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    private String extractCookie(HttpServletRequest request, String name) {
+        Cookie[] cookies = request.getCookies();
+        if (cookies == null) {
+            return null;
+        }
+        for (Cookie c : cookies) {
+            if (name.equals(c.getName())) {
+                return c.getValue();
+            }
+        }
+        return null;
     }
 
     private void sync(HttpSession session) {
@@ -96,9 +187,6 @@ public class FrontControllerServlet extends HttpServlet {
         }
         if (session.getAttribute(sessionAttribute) == null
                 || source == null) {
-            // System.out.println(source);
-            // System.out.println(source);
-            // System.out.println(session.getId());
             response.setContentType("application/json");
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             response.setCharacterEncoding("UTF-8");
@@ -120,7 +208,7 @@ public class FrontControllerServlet extends HttpServlet {
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             response.setCharacterEncoding("UTF-8");
             response.getOutputStream().print(
-            """
+                    """
                 {
                     "message" : "Role not authorized",
                     "error" : "Error 403"
@@ -138,21 +226,24 @@ public class FrontControllerServlet extends HttpServlet {
         urlInfo.setMethod(request.getMethod());
 
         try {
+            loadFromRedisIfEnabled(request, response);
 
             if (routesMapping.containsKey(urlInfo)) {
 
                 MethodMapping toTest = routesMapping.get(urlInfo);
 
                 if (toTest.isAuthNeeded()) {
-                    checkSessionExistence(request,response,toTest);
+                    checkSessionExistence(request, response, toTest);
                 }
 
                 if (toTest.isRestricted()) {
-                    checkSessionRole(request,response,toTest);
+                    checkSessionRole(request, response, toTest);
                 }
 
                 Object res = toTest.execute(beanContainer, request, response);
                 sync(request.getSession());
+                saveToRedisIfEnabled(request);
+
                 if (res instanceof ModelAndView mv) {
                     viewResolver.render(mv, request, response);
                 } else if (toTest.isJson()) {
