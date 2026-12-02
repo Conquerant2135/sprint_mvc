@@ -29,6 +29,8 @@ public class FrontControllerServlet extends HttpServlet {
     private transient String sessionVerification;
     private transient String profileKey;
     private final transient String sessionAttribute = Config.getProperty("sprintmvc.session");
+    String prop = Config.getProperty("redis.mode");
+    private final transient boolean redisMode = prop != null && Boolean.parseBoolean(prop.trim());
 
     @Override
     protected void doGet(HttpServletRequest request, HttpServletResponse response)
@@ -58,24 +60,73 @@ public class FrontControllerServlet extends HttpServlet {
             Session source = (Session) session.getAttribute(sessionAttribute);
 
             System.out.println("READING THE SESSION VARIABLE");
-            if(source == null) return;
+            if (source == null) {
+                return;
+            }
 
             List<String> attributeNames = Collections.list(session.getAttributeNames());
 
             System.out.println("SYNC STATE");
 
-            for(String attribute : attributeNames){
-                if(!source.getAttributes().containsKey(attribute) && !attribute.equals(sessionAttribute)){
-                        session.removeAttribute(attribute);
+            for (String attribute : attributeNames) {
+                if (!source.getAttributes().containsKey(attribute) && !attribute.equals(sessionAttribute)) {
+                    session.removeAttribute(attribute);
                 }
             }
 
-            source.getAttributes().forEach((key , value) -> {
+            source.getAttributes().forEach((key, value) -> {
                 System.out.println(key);
-                session.setAttribute(key,value);
+                session.setAttribute(key, value);
             });
-        } catch (Exception e){
+        } catch (Exception e) {
             e.printStackTrace();
+        }
+    }
+
+    protected void checkSessionExistence(HttpServletRequest request, HttpServletResponse response, MethodMapping toTest) throws Exception {
+        HttpSession session = request.getSession();
+        Session source = (Session) session.getAttribute(sessionAttribute);
+        Session rawSession = (Session) session.getAttribute(sessionAttribute);
+        System.out.println("--- DEBUG SESSION ---");
+        System.out.println("Objet brut en session : " + rawSession);
+        if (rawSession != null) {
+            System.out.println("Classe de l'objet : " + rawSession.getClass().getName());
+            System.out.println("ClassLoader de l'objet : " + rawSession.getClass().getClassLoader());
+            System.out.println("ClassLoader du Servlet : " + this.getClass().getClassLoader());
+        }
+        if (session.getAttribute(sessionAttribute) == null
+                || source == null) {
+            // System.out.println(source);
+            // System.out.println(source);
+            // System.out.println(session.getId());
+            response.setContentType("application/json");
+            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+            response.setCharacterEncoding("UTF-8");
+            response.getOutputStream().print(
+                    """
+                                        {
+                                            "message" : "You must be logged in to access this resource",
+                                            "error" : "Error 401"
+                                        }
+                                        """);
+            throw new RuntimeException("User must be logged to access the resource");
+        }
+    }
+
+    protected void checkSessionRole(HttpServletRequest request, HttpServletResponse response, MethodMapping toTest) throws Exception {
+        User toView = (User) request.getSession().getAttribute(profileKey);
+        if (toView == null || !toTest.isPermitted(toView.getRole())) {
+            response.setContentType("application/json");
+            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+            response.setCharacterEncoding("UTF-8");
+            response.getOutputStream().print(
+            """
+                {
+                    "message" : "Role not authorized",
+                    "error" : "Error 403"
+                }
+            """);
+            throw new RuntimeException("Role not authorized");
         }
     }
 
@@ -93,50 +144,11 @@ public class FrontControllerServlet extends HttpServlet {
                 MethodMapping toTest = routesMapping.get(urlInfo);
 
                 if (toTest.isAuthNeeded()) {
-                    HttpSession session = request.getSession();
-                    Session source = (Session) session.getAttribute(sessionAttribute);
-                    Session rawSession = (Session) session.getAttribute(sessionAttribute);
-                    System.out.println("--- DEBUG SESSION ---");
-                    System.out.println("Objet brut en session : " + rawSession);
-                    if (rawSession != null) {
-                        System.out.println("Classe de l'objet : " + rawSession.getClass().getName());
-                        System.out.println("ClassLoader de l'objet : " + rawSession.getClass().getClassLoader());
-                        System.out.println("ClassLoader du Servlet : " + this.getClass().getClassLoader());
-                    }
-                    if (session.getAttribute(sessionAttribute) == null
-                            || source == null) {
-                        // System.out.println(source);
-                        // System.out.println(source);
-                        // System.out.println(session.getId());
-                        response.setContentType("application/json");
-                        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-                        response.setCharacterEncoding("UTF-8");
-                        response.getOutputStream().print(
-                                """
-                                        {
-                                            "message" : "You must be logged in to access this resource",
-                                            "error" : "Error 401"
-                                        }
-                                        """);
-                        throw new RuntimeException("User must be logged to access the resource");
-                    }
+                    checkSessionExistence(request,response,toTest);
                 }
 
                 if (toTest.isRestricted()) {
-                    User toView = (User) request.getSession().getAttribute(profileKey);
-                    if (toView == null || !toTest.isPermitted(toView.getRole())) {
-                        response.setContentType("application/json");
-                        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-                        response.setCharacterEncoding("UTF-8");
-                        response.getOutputStream().print(
-                                """
-                                        {
-                                            "message" : "Role not authorized",
-                                            "error" : "Error 403"
-                                        }
-                                        """);
-                        throw new RuntimeException("Role not authorized");
-                    }
+                    checkSessionRole(request,response,toTest);
                 }
 
                 Object res = toTest.execute(beanContainer, request, response);
