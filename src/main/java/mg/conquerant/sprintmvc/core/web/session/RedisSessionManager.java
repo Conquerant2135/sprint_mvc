@@ -1,4 +1,4 @@
-package mg.conquerant.sprintmvc.core.web;
+package mg.conquerant.sprintmvc.core.web.session;
 
 import mg.conquerant.sprintmvc.core.config.Config;
 

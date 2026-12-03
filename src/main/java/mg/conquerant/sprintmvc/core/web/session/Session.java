@@ -1,4 +1,4 @@
-package mg.conquerant.sprintmvc.core.web;
+package mg.conquerant.sprintmvc.core.web.session;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;

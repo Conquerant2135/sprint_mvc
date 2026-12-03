@@ -23,15 +23,15 @@ import jakarta.servlet.http.HttpSession;
 import jakarta.servlet.http.Part;
 import mg.conquerant.sprintmvc.core.annotation.RequestBody;
 import mg.conquerant.sprintmvc.core.annotation.RequestParam;
-import mg.conquerant.sprintmvc.core.config.Config;
-import mg.conquerant.sprintmvc.core.web.Session;
+import mg.conquerant.sprintmvc.core.web.session.Session;
+import mg.conquerant.sprintmvc.core.web.session.SessionManager;
 import mg.conquerant.sprintmvc.utils.JsonConverter;
 
 public class ParameterResolver {
 
     public JsonConverter converter;
     private final CollectionProcessing collections = new CollectionProcessing();
-    private final String sessionAttribute = Config.getProperty("sprintmvc.session");
+    private final SessionManager sessionManager = new SessionManager();
 
     private Object resolveJsonObject(Parameter param, HttpServletRequest request) {
         try {
@@ -53,6 +53,14 @@ public class ParameterResolver {
         return arguments;
     }
 
+    private Session resolveSessionInstance(HttpServletRequest request) {
+        Session source = sessionManager.getSession(request);
+        if (source == null) {
+            source = Session.buildSessionInstance(request.getSession());
+        }
+        return source;
+    }
+
     private Object resolveParameter(Parameter param, HttpServletRequest request, HttpServletResponse response) {
 
         if (HttpServletRequest.class.isAssignableFrom(param.getType())) {
@@ -62,14 +70,7 @@ public class ParameterResolver {
         } else if (HttpSession.class.isAssignableFrom(param.getType())) {
             return request.getSession();
         } else if (Session.class.isAssignableFrom(param.getType())) {
-            HttpSession session = request.getSession();
-            Session source = (Session) session.getAttribute(sessionAttribute);
-            if (source == null) {
-                source = Session.buildSessionInstance(request.getSession());
-                session.setAttribute(sessionAttribute, source);
-                return source;
-            }
-            return source;
+            return resolveSessionInstance(request);
         }
 
         if (param.isAnnotationPresent(RequestBody.class)) {
@@ -183,6 +184,8 @@ public class ParameterResolver {
                         valueToInject = response;
                     } else if (HttpSession.class.isAssignableFrom(fieldType)) {
                         valueToInject = request.getSession();
+                    } else if (Session.class.isAssignableFrom(fieldType)) {
+                        valueToInject = resolveSessionInstance(request);
                     } else {
                         key.push(fieldName);
                         valueToInject = resolve(responses, key, field.getGenericType(), request, response);
