@@ -1,5 +1,8 @@
 package mg.conquerant.sprintmvc.core.web;
 
+import java.io.IOException;
+import java.util.Map;
+
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.MultipartConfig;
 import jakarta.servlet.http.HttpServlet;
@@ -13,9 +16,6 @@ import mg.conquerant.sprintmvc.core.web.session.SessionManager;
 import mg.conquerant.sprintmvc.core.web.view.ModelAndView;
 import mg.conquerant.sprintmvc.core.web.view.ViewResolver;
 import mg.conquerant.sprintmvc.utils.JsonConverter;
-
-import java.io.IOException;
-import java.util.Map;
 
 @MultipartConfig
 public class FrontControllerServlet extends HttpServlet {
@@ -94,9 +94,14 @@ public class FrontControllerServlet extends HttpServlet {
             }
         } catch (Exception e) {
             e.printStackTrace();
+            if (!response.isCommitted() && response.getStatus() == HttpServletResponse.SC_OK) {
+                response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+            }
         } finally {
-            if (sessionManager != null) {
+            try {
                 sessionManager.sync(request);
+            } catch (Exception e) {
+                e.printStackTrace();
             }
         }
     }

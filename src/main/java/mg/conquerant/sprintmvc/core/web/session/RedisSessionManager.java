@@ -1,13 +1,12 @@
 package mg.conquerant.sprintmvc.core.web.session;
 
-import mg.conquerant.sprintmvc.core.config.Config;
+import java.util.Map;
+import java.util.UUID;
 
+import mg.conquerant.sprintmvc.core.config.Config;
 import redis.clients.jedis.Jedis;
 import redis.clients.jedis.JedisPool;
 import redis.clients.jedis.JedisPoolConfig;
-
-import java.util.UUID;
-import java.util.Map;
 
 public class RedisSessionManager {
 
@@ -46,6 +45,7 @@ public class RedisSessionManager {
             }
             jedis.expire(key, TTL_SECONDS);
         }
+        
         return sessionId;
     }
 
