@@ -12,6 +12,7 @@ import mg.conquerant.sprintmvc.core.config.Config;
 import mg.conquerant.sprintmvc.core.context.ApplicationContainer;
 import mg.conquerant.sprintmvc.core.mapping.MethodMapping;
 import mg.conquerant.sprintmvc.core.mapping.UrlInfo;
+import mg.conquerant.sprintmvc.core.web.session.ClusteringSessionManager;
 import mg.conquerant.sprintmvc.core.web.session.LocalSessionManager;
 import mg.conquerant.sprintmvc.core.web.session.SessionManager;
 import mg.conquerant.sprintmvc.core.web.view.ModelAndView;
@@ -25,8 +26,6 @@ public class FrontControllerServlet extends HttpServlet {
     private transient ViewResolver viewResolver;
     private transient ApplicationContainer beanContainer;
     private transient JsonConverter converter;
-    private transient String sessionVerification;
-    private transient String profileKey;
     private transient boolean redisMode;
     private transient SessionManager sessionManager;
 
@@ -49,12 +48,14 @@ public class FrontControllerServlet extends HttpServlet {
         viewResolver = (ViewResolver) getServletContext().getAttribute("viewResolver");
         beanContainer = (ApplicationContainer) getServletContext().getAttribute("beanContainer");
         converter = (JsonConverter) getServletContext().getAttribute("converter");
-        sessionVerification = (String) getServletContext().getAttribute("sessionVerification");
-        profileKey = (String) getServletContext().getAttribute("profileKey");
 
         String prop = Config.getProperty("redis.mode");
         redisMode = prop != null && Boolean.parseBoolean(prop.trim());
-        sessionManager = new LocalSessionManager();
+        if (redisMode) {
+            sessionManager = new ClusteringSessionManager();
+        } else {
+            sessionManager = new LocalSessionManager();
+        }
     }
 
     protected void processRequest(HttpServletRequest request, HttpServletResponse response) throws IOException {

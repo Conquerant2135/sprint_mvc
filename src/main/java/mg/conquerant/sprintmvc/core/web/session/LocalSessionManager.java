@@ -21,7 +21,7 @@ public class LocalSessionManager extends AbstractSessionManager {
     }
 
     @Override
-    public void sync(HttpServletRequest request) {
+    public void sync(HttpServletRequest request) throws Exception {
         try {
             HttpSession httpSession = request.getSession(false);
             if (httpSession == null) {
