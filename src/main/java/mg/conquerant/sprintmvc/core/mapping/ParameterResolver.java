@@ -31,7 +31,7 @@ public class ParameterResolver {
 
     public JsonConverter converter;
     private final CollectionProcessing collections = new CollectionProcessing();
-    private final SessionManager sessionManager = new SessionManager();
+    public SessionManager sessionManager;
 
     private Object resolveJsonObject(Parameter param, HttpServletRequest request) {
         try {
@@ -42,7 +42,7 @@ public class ParameterResolver {
         }
     }
 
-    public Object[] getMethodArgs(Method method, HttpServletRequest request, HttpServletResponse response) {
+    public Object[] getMethodArgs(Method method, HttpServletRequest request, HttpServletResponse response) throws Exception {
         Parameter[] parameters = method.getParameters();
         Object[] arguments = new Object[parameters.length];
 
@@ -53,7 +53,7 @@ public class ParameterResolver {
         return arguments;
     }
 
-    private Session resolveSessionInstance(HttpServletRequest request) {
+    private Session resolveSessionInstance(HttpServletRequest request) throws Exception {
         Session source = sessionManager.getSession(request);
         if (source == null) {
             source = Session.buildSessionInstance(request.getSession());
@@ -61,7 +61,7 @@ public class ParameterResolver {
         return source;
     }
 
-    private Object resolveParameter(Parameter param, HttpServletRequest request, HttpServletResponse response) {
+    private Object resolveParameter(Parameter param, HttpServletRequest request, HttpServletResponse response) throws Exception {
 
         if (HttpServletRequest.class.isAssignableFrom(param.getType())) {
             return request;

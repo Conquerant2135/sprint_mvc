@@ -12,6 +12,7 @@ import mg.conquerant.sprintmvc.core.config.Config;
 import mg.conquerant.sprintmvc.core.context.ApplicationContainer;
 import mg.conquerant.sprintmvc.core.mapping.MethodMapping;
 import mg.conquerant.sprintmvc.core.mapping.UrlInfo;
+import mg.conquerant.sprintmvc.core.web.session.LocalSessionManager;
 import mg.conquerant.sprintmvc.core.web.session.SessionManager;
 import mg.conquerant.sprintmvc.core.web.view.ModelAndView;
 import mg.conquerant.sprintmvc.core.web.view.ViewResolver;
@@ -53,7 +54,7 @@ public class FrontControllerServlet extends HttpServlet {
 
         String prop = Config.getProperty("redis.mode");
         redisMode = prop != null && Boolean.parseBoolean(prop.trim());
-        sessionManager = new SessionManager();
+        sessionManager = new LocalSessionManager();
     }
 
     protected void processRequest(HttpServletRequest request, HttpServletResponse response) throws IOException {
@@ -74,10 +75,10 @@ public class FrontControllerServlet extends HttpServlet {
                 }
 
                 if (toTest.isRestricted()) {
-                    sessionManager.checkSessionRole(request, response);
+                    sessionManager.checkSessionRole(request, response, toTest);
                 }
 
-                Object res = toTest.execute(beanContainer, request, response);
+                Object res = toTest.execute(beanContainer, request, response, sessionManager);
 
                 if (res instanceof ModelAndView mv) {
                     viewResolver.render(mv, request, response);

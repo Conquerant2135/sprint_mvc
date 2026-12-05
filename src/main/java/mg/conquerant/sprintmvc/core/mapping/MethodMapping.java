@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import mg.conquerant.sprintmvc.core.annotation.HTTPMethod;
 import mg.conquerant.sprintmvc.core.context.ApplicationContainer;
+import mg.conquerant.sprintmvc.core.web.session.SessionManager;
 import mg.conquerant.sprintmvc.utils.JsonConverter;
 
 public class MethodMapping {
@@ -19,11 +20,12 @@ public class MethodMapping {
     private boolean restricted = false;
     private String[] roles;
 
-    public Object execute(ApplicationContainer beanContainer, HttpServletRequest request, HttpServletResponse response)
+    public Object execute(ApplicationContainer beanContainer, HttpServletRequest request, HttpServletResponse response,SessionManager manager)
             throws IllegalArgumentException {
         try {
             Object toExecute = beanContainer.getBean(controllerClass);
             ParameterResolver resolver = (ParameterResolver) beanContainer.getBean(ParameterResolver.class);
+            resolver.sessionManager = manager;
             resolver.converter = (JsonConverter) beanContainer.getBean(JsonConverter.class);
             return actionMethod.invoke(toExecute, resolver.getMethodArgs(this.actionMethod, request, response));
         } catch (Exception e) {
